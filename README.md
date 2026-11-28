@@ -1,4 +1,12 @@
-# aws-cli-proxy-api
+<p align="center"><img src="docs/assets/banner.png" alt="aws-cli-proxy-api: Runs CLIProxyAPI on Kubernetes as a container, with API keys and basic auth" width="880"></p>
+
+<p align="center"><strong>Runs CLIProxyAPI on Kubernetes as a container, with API keys and basic auth</strong></p>
+
+<p align="center"><a href="https://github.com/conao3/aws-cli-proxy-api/stargazers"><img src="https://img.shields.io/github/stars/conao3/aws-cli-proxy-api?style=flat" alt="GitHub stars"></a></p>
+
+<p align="center"><a href="#runtime">Runtime</a> | <a href="#required-secrets-manager-keys">Secrets Manager keys</a> | <a href="#build-and-deploy">Build and deploy</a> | <a href="#local-validation">Local validation</a></p>
+
+<h1>aws-cli-proxy-api</h1>
 
 Container and Kubernetes deployment definitions for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) on conao3's `aws-infra-k8s` cluster.
 
