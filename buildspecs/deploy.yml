@@ -17,7 +17,7 @@ phases:
       - |
         set -euxo pipefail -o posix
         mkdir -p ~/.kube
-        aws ssm get-parameter --name "${PREFIX}-kubeconfig" --with-decryption --query Parameter.Value --output text > ~/.kube/config
+        aws ssm get-parameter --name "${PREFIX}-kubeconfig" --query Parameter.Value --output text > ~/.kube/config
         chmod 600 ~/.kube/config
 
   build:
