@@ -7,7 +7,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-  - host: dev-cli-proxy-api.sancode.dev
+  - host: cli-proxy-api.example.invalid
     http:
       paths:
       - path: /v1

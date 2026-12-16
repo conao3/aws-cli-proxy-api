@@ -8,7 +8,7 @@
 
 <h1>aws-cli-proxy-api</h1>
 
-Container and Kubernetes deployment definitions for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) on conao3's `aws-infra-k8s` cluster.
+Container and Kubernetes deployment definitions for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI).
 
 This repository does not vendor CLIProxyAPI source code. It wraps the upstream Docker image and deploys it to the existing Kubernetes infrastructure.
 
@@ -19,14 +19,13 @@ This repository does not vendor CLIProxyAPI source code. It wraps the upstream D
 - Public ingress paths:
   - `/v1` protected by CLIProxyAPI Bearer API keys
   - `/api/provider` protected by HTTP basic authentication before proxying to CLIProxyAPI
-- Host:
-  - dev: `dev-cli-proxy-api.sancode.dev`
-  - prd: `cli-proxy-api.sancode.dev`
-- Auth/config/log persistence:
-  - config: EFS PVC `cli-proxy-api-config` mounted at `/CLIProxyAPI/config.yaml`
-  - config template: Kubernetes Secret `cli-proxy-api-config`, copied into the config PVC only when the PVC has no `config.yaml`
-  - auth files: EFS PVC `cli-proxy-api-auths`
-  - logs: EFS PVC `cli-proxy-api-logs`
+- The Kubernetes Service sends both paths to the nginx sidecar, which proxies to CLIProxyAPI on the same pod.
+- Persistent storage:
+  - config: the `cli-proxy-api-config` PVC is mounted at `/CLIProxyAPI/config.yaml`. The init container installs the Secret template only when the PVC does not have a non-empty config file.
+  - OAuth files: the `cli-proxy-api-auths` PVC is mounted at `/root/.cli-proxy-api`.
+  - logs: the `cli-proxy-api-logs` PVC is mounted at `/CLIProxyAPI/logs`.
+
+The app has a startup probe before readiness and liveness checks begin. The pod does not mount a service account token; all containers use the runtime's default seccomp profile, prohibit privilege escalation, and drop the `NET_RAW` capability. The app still uses the upstream image's root-oriented paths and writable volumes. Moving to non-root or read-only containers requires testing the upstream images and existing volume ownership first.
 
 ## Required Secrets Manager keys
 
@@ -36,6 +35,8 @@ The deploy build reads `${PREFIX}-secret` and expects:
 - `cli-proxy-api-management-key`: optional management key for localhost/port-forwarded management API or UI
 - `cli-proxy-api-basic-auth-users`: nginx `auth_basic_user_file` content for the public ingress basic authentication proxy
 
+The downstream API key and nginx users file must be non-empty strings. List one `username:password-hash` per line; optional trailing comments in htpasswd format and full-line comments are supported. The renderer checks syntax and duplicate usernames, not whether nginx supports a particular hash. A configured management key must be a string.
+
 Management remote access is disabled in the rendered config. If `cli-proxy-api-management-key` is empty, `/v0/management/*` stays disabled. Use `kubectl port-forward` plus a management key, or `kubectl exec`, for OAuth and management work.
 
 ## Build and deploy
@@ -43,14 +44,26 @@ Management remote access is disabled in the rendered config. If `cli-proxy-api-m
 The `aws-infra-k8s` stack creates CodeBuild projects and Step Functions for this repository.
 
 - build: builds the wrapper image and pushes `${PREFIX}-cli-proxy-api:latest`
-- deploy: renders the initial config template from Secrets Manager, applies `k8s/cli-proxy-api`, updates the deployment image, and waits for rollout
+- deploy: validates the rendered config, basic-auth file, and Kubernetes input before writing Kubernetes resources, applies the prepared manifests, then waits for rollout
 - the default build base image is `eceasy/cli-proxy-api:latest`, so CodeBuild can populate an empty environment without local ECR pushes
 
-Before the first CodeBuild run, push this repository to the GitHub location referenced by `aws-infra-k8s`: `https://github.com/conao3/aws-cli-proxy-api.git`.
+Before the first CodeBuild run, make sure its source points to `https://github.com/conao3/aws-cli-proxy-api.git`.
+
+The host and image in the base manifests are placeholders. Do not apply the base directly. The deploy buildspec supplies the environment-specific values to `scripts/prepare_manifests.sh`. An existing non-empty config on the PVC is not overwritten by a rollout or by a Secrets Manager change. Update the persisted config deliberately when rotating keys or changing application settings.
 
 ## Local validation
 
+With Python 3, Bash, Make, and `kubectl` installed:
+
 ```bash
-CLI_PROXY_API_KEY=dummy CLI_PROXY_MANAGEMENT_KEY=dummy python3 scripts/render_config.py > /tmp/config.yaml
-kubectl kustomize k8s/cli-proxy-api
+make check
+```
+
+This runs the offline renderer and initialization tests and builds both the base and prepared manifests with `kubectl kustomize`. It does not need AWS credentials, Docker, or a Kubernetes cluster. To inspect manifests without applying them:
+
+```bash
+workdir=$(mktemp -d)
+scripts/prepare_manifests.sh "$workdir/manifests" proxy.example.invalid registry.example.invalid/cli-proxy-api:test
+kubectl kustomize "$workdir/manifests"
+rm -rf -- "$workdir"
 ```

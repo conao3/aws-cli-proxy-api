@@ -16,20 +16,32 @@ spec:
       labels:
         app: cli-proxy-api
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       imagePullSecrets:
       - name: ecr-secret
       initContainers:
       - name: init-config
         image: busybox:1.37
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["NET_RAW"]
         command:
         - sh
         - -c
         - |
           set -eu
           if [ ! -s /config/config.yaml ]; then
-            cp /config-template/config.yaml /config/config.yaml
-            chown 50001:50001 /config/config.yaml
-            chmod 600 /config/config.yaml
+            umask 077
+            staged=$(mktemp /config/.config.yaml.XXXXXX)
+            trap 'rm -f "$staged"' EXIT
+            cat /config-template/config.yaml > "$staged"
+            test -s "$staged"
+            chown 50001:50001 "$staged"
+            mv -f "$staged" /config/config.yaml
           fi
         volumeMounts:
         - name: config
@@ -40,6 +52,10 @@ spec:
       containers:
       - name: basic-auth-proxy
         image: nginx:1.27-alpine
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["NET_RAW"]
         ports:
         - name: http
           containerPort: 8080
@@ -64,10 +80,19 @@ spec:
           initialDelaySeconds: 15
           periodSeconds: 30
       - name: cli-proxy-api
-        image: 249899228725.dkr.ecr.ap-northeast-1.amazonaws.com/dev-k8s-cli-proxy-api:latest
+        image: registry.example.invalid/cli-proxy-api:placeholder
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["NET_RAW"]
         ports:
         - name: app
           containerPort: 8317
+        startupProbe:
+          tcpSocket:
+            port: app
+          periodSeconds: 5
+          failureThreshold: 12
         env:
         - name: TZ
           value: Asia/Tokyo
